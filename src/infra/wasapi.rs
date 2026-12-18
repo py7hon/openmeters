@@ -15,7 +15,7 @@ use super::capture::{ApplicationView, CaptureView, Command, PublicState};
 use super::transport::{CaptureWriter, StreamStatus, pcm_chunk};
 use crate::domain::routing::{CaptureConfig, CaptureMode, StreamIdentity};
 use crate::dsp::{AudioFormat, ChannelPosition, MAX_AUDIO_CHANNELS, SampleRate};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
@@ -28,13 +28,17 @@ use wasapi::{
     StreamMode, WaveFormat,
 };
 
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
+const POLL_INTERVAL: Duration = Duration::from_millis(2);
 const DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 // Loopback endpoints can stop delivering packets entirely while nothing
 // is playing; fill gaps past this with silence so the timeline the
 // visuals scroll on keeps moving at real-time speed.
 const SILENCE_GAP: Duration = Duration::from_millis(200);
-const MIX_TICK: Duration = Duration::from_millis(10);
+const MIX_TICK: Duration = Duration::from_millis(5);
+// Process-loopback packets arrive in bursts; prime the mixer queues
+// with this much audio before starting the output clock so a late
+// packet pads silence rarely instead of chopping the timeline.
+const MIX_PRIME: Duration = Duration::from_millis(40);
 const RETRY_MIN: Duration = Duration::from_millis(250);
 const RETRY_MAX: Duration = Duration::from_secs(8);
 
@@ -67,9 +71,17 @@ fn run(
         return;
     }
     let mut system = System::new();
+    let mut identities: HashMap<u32, (StreamIdentity, Arc<str>)> = HashMap::new();
     let mut retry_delay = RETRY_MIN;
     loop {
-        match session(&config, &mut writer, &public, &commands, &mut system) {
+        match session(
+            &config,
+            &mut writer,
+            &public,
+            &commands,
+            &mut system,
+            &mut identities,
+        ) {
             SessionEnd::Shutdown => break,
             SessionEnd::Restart(next) => {
                 config = next;
@@ -115,7 +127,11 @@ struct SessionInfo {
     active: bool,
 }
 
-fn list_sessions(device: &Device, system: &mut System) -> Vec<SessionInfo> {
+fn list_sessions(
+    device: &Device,
+    system: &mut System,
+    identities: &mut HashMap<u32, (StreamIdentity, Arc<str>)>,
+) -> Vec<SessionInfo> {
     let Ok(manager) = device.get_iaudiosessionmanager() else {
         return Vec::new();
     };
@@ -131,7 +147,10 @@ fn list_sessions(device: &Device, system: &mut System) -> Vec<SessionInfo> {
         }
         let pid = control.get_process_id().unwrap_or(0);
         let display = control.get_display_name().unwrap_or_default();
-        let (identity, label) = process_identity(system, pid, &display);
+        let (identity, label) = identities
+            .entry(pid)
+            .or_insert_with(|| process_identity(system, pid, &display))
+            .clone();
         result.push(SessionInfo {
             pid,
             identity,
@@ -250,6 +269,7 @@ fn session(
     public: &Arc<PublicState>,
     commands: &mpsc::Receiver<Command>,
     system: &mut System,
+    identities: &mut HashMap<u32, (StreamIdentity, Arc<str>)>,
 ) -> SessionEnd {
     let enumerator = match DeviceEnumerator::new() {
         Ok(enumerator) => enumerator,
@@ -306,7 +326,7 @@ fn session(
         }
     };
 
-    let sessions = list_sessions(&device, system);
+    let sessions = list_sessions(&device, system, identities);
     let per_app = config.mode == CaptureMode::Applications && !config.disabled_streams.is_empty();
     let enabled_pids: BTreeSet<u32> = sessions
         .iter()
@@ -367,6 +387,9 @@ fn session(
     let mut mix_buffer: Vec<f32> = Vec::new();
     let mut last_packet = Instant::now();
     let mut last_mix = Instant::now();
+    let mut mix_primed = false;
+    let mix_started = Instant::now();
+    let mut mix_accumulator = 0.0f64;
     let mut last_device_check = Instant::now();
     let end = 'capture: loop {
         loop {
@@ -478,11 +501,29 @@ fn session(
                         }
                     }
                 }
-                if last_mix.elapsed() >= MIX_TICK {
-                    let frames = ((last_mix.elapsed().as_secs_f64() * f64::from(rate.get()))
-                        as usize)
-                        .min(rate.get() as usize / 10);
+                if !mix_primed {
+                    let prime_samples = (MIX_PRIME.as_secs_f64()
+                        * f64::from(rate.get())
+                        * channels as f64) as usize;
+                    if clients
+                        .iter()
+                        .all(|client| client.queue.len() >= prime_samples)
+                        || mix_started.elapsed() > Duration::from_millis(500)
+                    {
+                        mix_primed = true;
+                        last_mix = Instant::now();
+                        mix_accumulator = 0.0;
+                    }
+                }
+                if mix_primed && last_mix.elapsed() >= MIX_TICK {
+                    mix_accumulator += last_mix.elapsed().as_secs_f64() * f64::from(rate.get());
                     last_mix = Instant::now();
+                    let frames = (mix_accumulator as usize).min(rate.get() as usize / 20);
+                    mix_accumulator = if frames >= rate.get() as usize / 20 {
+                        0.0
+                    } else {
+                        mix_accumulator - frames as f64
+                    };
                     if frames > 0 {
                         mix_buffer.clear();
                         mix_buffer.resize(frames * channels, 0.0);
@@ -530,7 +571,7 @@ fn session(
 
             // Keep the application list live, and restart the process
             // mix when the set of enabled processes changes.
-            let sessions = list_sessions(&device, system);
+            let sessions = list_sessions(&device, system, identities);
             let applications = application_views(&sessions);
             if applications != view.applications {
                 view.applications = applications;
@@ -585,7 +626,7 @@ fn device_loopback(
     let (default_period, _) = client.get_device_period().unwrap_or((100_000, 30_000));
     let mode = StreamMode::PollingShared {
         autoconvert: true,
-        buffer_duration_hns: default_period * 2,
+        buffer_duration_hns: default_period,
     };
     // A capture client on a render endpoint is WASAPI loopback.
     client
@@ -620,7 +661,7 @@ fn process_mix(
             let mut client = AudioClient::new_application_loopback_client(pid, true)?;
             let mode = StreamMode::PollingShared {
                 autoconvert: true,
-                buffer_duration_hns: 0,
+                buffer_duration_hns: 100_000,
             };
             client.initialize_client(&desired, Direction::Capture, mode, None)?;
             let capture = client.get_audiocaptureclient()?;
