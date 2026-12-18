@@ -52,6 +52,7 @@ iced_exwlshell = { version = "0.21.4", default-features = false, features = [ "m
 
 [target.'cfg(target_os = "windows")'.dependencies]
 wgpu = { version = "27.0.1", default-features = false, features = [ "dx12" ] }
+wasapi = "0.28"
 
 [dev-dependencies]
 ebur128 = "0.1.11"
