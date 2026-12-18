@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Maika Namuo
 
+use super::DynError;
 use super::graph::{Graph, GraphLink, Node, Port, property};
 use super::policy::{self, LinkSpec};
 use super::stream::TapStream;
-use super::transport::{CaptureWriter, StreamStatus};
-use super::{Command, DynError, PublicState};
 use crate::domain::routing::CaptureConfig;
+use crate::infra::capture::{Command, PublicState};
+use crate::infra::transport::{CaptureWriter, StreamStatus};
 use crate::util::set_if_changed;
 use pipewire as pw;
 use pw::metadata::Metadata;
@@ -21,7 +22,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, atomic::Ordering, mpsc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 use tracing::{debug, error, info, warn};
@@ -141,7 +142,7 @@ pub(super) fn run(
             break;
         };
 
-        if public.alive.load(Ordering::Acquire) {
+        if public.is_alive() {
             retry_delay = SESSION_RETRY_MIN;
             outage = false;
         }
@@ -641,7 +642,7 @@ mod tests {
         // A local socket keeps real PipeWire objects independent of the user's daemon.
         let (_peer, socket) = UnixStream::pair().unwrap();
         let core = context.connect_fd_rc(socket.into(), None).unwrap();
-        let (writer, _audio) = super::super::transport::channel();
+        let (writer, _audio) = crate::infra::transport::channel();
         let writer = Rc::new(RefCell::new(writer));
         let dirty = Rc::new(Cell::new(true));
         let mut capture = CaptureState::new(core, Rc::clone(&writer), dirty);
@@ -649,7 +650,7 @@ mod tests {
         let mut config = CaptureConfig::default();
         let public = PublicState::default();
         // An empty graph's view equals the default one, so a marker shows what reconcile publishes.
-        let unpublished = || super::super::CaptureView {
+        let unpublished = || crate::infra::capture::CaptureView {
             default_sink: Some("unpublished".into()),
             ..Default::default()
         };

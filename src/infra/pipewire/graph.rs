@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Maika Namuo
 
-use super::{ApplicationView, CaptureView};
 use crate::domain::routing::StreamIdentity;
 use crate::dsp::{ChannelPosition, MAX_AUDIO_CHANNELS, SampleRate};
+use crate::infra::capture::{ApplicationView, CaptureView};
 use pipewire as pw;
 use pw::registry::GlobalObject;
 use pw::spa::utils::{Direction, dict::DictRef};

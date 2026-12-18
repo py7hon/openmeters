@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
 publish = false
-description = "Fast and professional audio metering application for Linux."
+description = "Fast and professional audio metering application."
 repository = "https://github.com/httpsworldview/openmeters"
 readme = "README.md"
 
@@ -13,18 +13,15 @@ readme = "README.md"
 unsafe_code = "forbid"
 
 [dependencies]
-pipewire = { version = "0.10.1", features = ["v0_3_77"] }
 rtrb = "0.4.1"
 serde_json = "1.0.157"
 async-channel = "2.5"
 iced_wgpu = { version = "0.14.0", default-features = false }
-wgpu = { version = "27.0.1", default-features = false, features = [ "std", "wgsl", "vulkan", "gles" ] }
+wgpu = { version = "27.0.1", default-features = false, features = [ "std", "wgsl", "vulkan" ] }
 rustfft = "6.4.1"
 realfft = "3.5"
 tracing = "0.1.44"
-wayland-client = "0.31.15"
 tempfile = "3.27.0"
-rustix = { version = "1.1.6", features = ["fs"] }
 
   [dependencies.serde]
   version = "1.0.230"
@@ -33,7 +30,7 @@ rustix = { version = "1.1.6", features = ["fs"] }
   [dependencies.iced]
   version = "0.14.0"
   default-features = false
-  features = [ "advanced", "crisp", "wgpu-bare", "wayland", "x11", "thread-pool", "web-colors" ]
+  features = [ "advanced", "crisp", "wgpu-bare", "thread-pool", "web-colors" ]
 
   [dependencies.bytemuck]
   version = "1.25.2"
@@ -44,10 +41,17 @@ rustix = { version = "1.1.6", features = ["fs"] }
   default-features = false
   features = [ "env-filter", "fmt", "tracing-log" ]
 
-  [dependencies.iced_exwlshell]
-  version = "0.21.4"
-  default-features = false
-  features = [ "macros" ]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+pipewire = { version = "0.10.1", features = ["v0_3_77"] }
+wayland-client = "0.31.15"
+rustix = { version = "1.1.6", features = ["fs"] }
+iced = { version = "0.14.0", default-features = false, features = [ "wayland", "x11" ] }
+wgpu = { version = "27.0.1", default-features = false, features = [ "gles" ] }
+iced_exwlshell = { version = "0.21.4", default-features = false, features = [ "macros" ] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { version = "27.0.1", default-features = false, features = [ "dx12" ] }
 
 [dev-dependencies]
 ebur128 = "0.1.11"

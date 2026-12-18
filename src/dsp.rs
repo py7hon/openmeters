@@ -30,6 +30,7 @@ impl SampleRate {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum ChannelPosition {
     FrontLeft,
     FrontRight,
@@ -139,6 +140,7 @@ pub struct ChannelLayout {
     positions: [ChannelPosition; MAX_AUDIO_CHANNELS],
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl ChannelLayout {
     pub const STEREO: Self = {
         let mut positions = [ChannelPosition::Unknown; MAX_AUDIO_CHANNELS];
@@ -204,6 +206,7 @@ impl AudioFormat {
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn positions(self) -> [ChannelPosition; MAX_AUDIO_CHANNELS] {
         self.layout.positions
     }

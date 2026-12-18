@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Maika Namuo
 
 use super::DynError;
-use super::transport::{CaptureWriter, StreamStatus, pcm_chunk};
 use crate::dsp::{AudioFormat, ChannelLayout, ChannelPosition, SampleRate};
+use crate::infra::transport::{CaptureWriter, StreamStatus, pcm_chunk};
 use pipewire as pw;
 use pw::properties::properties;
 use pw::spa;

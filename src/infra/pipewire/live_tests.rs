@@ -4,6 +4,7 @@
 use super::*;
 use crate::domain::routing::CaptureMode;
 use crate::dsp::{ChannelPosition, MAX_AUDIO_CHANNELS};
+use crate::infra::capture::{AudioReader, CapturedSpan};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::process::{Child, Command, Stdio};

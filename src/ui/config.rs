@@ -3,7 +3,7 @@
 
 use crate::domain::routing::{CaptureMode, StreamIdentity};
 use crate::domain::visuals::VisualKind;
-use crate::infra::pipewire::{CaptureControl, CaptureView};
+use crate::infra::capture::{CaptureControl, CaptureView};
 use crate::persistence::settings::{
     BUILTIN_THEME, BarAlignment, BarHeight, SettingsHandle, ThemeChoice, ThemeName,
     VisualFrameRate, clamp_bar_height,
